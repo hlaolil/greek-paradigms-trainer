@@ -5,12 +5,14 @@ package io.github.hlaolil.greekparadigms
  * in the order a typical first-year grammar introduces them.
  */
 enum class Category(val title: String) {
+    BASICS("Alphabet & Endings"),
     PRONOUNS("Article & Pronouns"),
     NOUNS("Nouns"),
     ADJECTIVES("Adjectives"),
     INDICATIVE("Verbs · Indicative"),
     NON_INDICATIVE("Verbs · Subjunctive, Imperative, Infinitive"),
     PARTICIPLES("Participles"),
+    VOCABULARY("Vocabulary"),
 }
 
 /**
@@ -135,6 +137,12 @@ fun gendered(
         "${columns[c].first.lowercase()} ${CASES[r % 4]} ${if (r < 4) "singular" else "plural"}"
     }
 }
+
+/** A gendered paradigm with only 4 cases × 2 numbers per column, in [category], e.g. an ending chart. */
+fun endings(
+    id: String, lemma: String, gloss: String, title: String, note: String,
+    vararg columns: Pair<String, String>,
+): Paradigm = gendered(id, lemma, gloss, title, Category.BASICS, note, *columns)
 
 /** A finite verb: six forms in the order 1s 2s 3s 1p 2p 3p. */
 fun finite(

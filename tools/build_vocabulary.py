@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""
+Builds app/src/main/java/io/github/hlaolil/greekparadigms/VocabularyData.kt: every
+word used at least MIN_FREQ times in the Greek New Testament, most frequent first,
+with its dictionary entry and a short English gloss.
+
+Inputs
+  morphgnt dir  the 27 *-morphgnt.txt files from https://github.com/morphgnt/sblgnt
+  dodson.csv    from https://github.com/biblicalhumanities/Dodson-Greek-Lexicon
+
+Usage
+  python3 tools/build_vocabulary.py path/to/sblgnt path/to/dodson.csv \\
+      app/src/main/java/io/github/hlaolil/greekparadigms/VocabularyData.kt
+
+Data: frequencies from MorphGNT (CC BY-SA 3.0); glosses from Dodson's Greek
+Lexicon (public domain).
+"""
+import csv
+import os
+import re
+import sys
+import unicodedata
+from collections import Counter
+
+MIN_FREQ = 20
+MAX_GLOSS = 48
+
+# Lemmas whose MorphGNT spelling has no Dodson entry (Dodson spells them differently).
+FALLBACK = {
+    "οὕτω(ς)": ("οὕτω(ς)", "thus, so, in this way"),
+    "Μωϋσῆς": ("Μωϋσῆς, έως, ὁ", "Moses"),
+    "Ἰερουσαλήμ": ("Ἰερουσαλήμ, ἡ", "Jerusalem"),
+    "ἐλεάω": ("ἐλεάω", "I have mercy on, pity"),
+    "ἔξεστι(ν)": ("ἔξεστι(ν)", "it is lawful, it is permitted"),
+    "προσκαλέομαι": ("προσκαλέομαι", "I summon, call to myself"),
+    "Βαρναβᾶς": ("Βαρναβᾶς, ᾶ, ὁ", "Barnabas"),
+    "Μαριάμ": ("Μαριάμ, ἡ", "Mary, Miriam"),
+    "πίμπλημι": ("πίμπλημι", "I fill"),
+    "μιμνῄσκομαι": ("μιμνῄσκομαι", "I remember"),
+    "τεσσεράκοντα": ("τεσσεράκοντα", "forty"),
+    "γέ": ("γέ", "indeed, at least, even"),
+}
+
+LETTERS = {
+    "a": "α", "b": "β", "g": "γ", "d": "δ", "e": "ε", "z": "ζ", "h": "η", "q": "θ", "i": "ι",
+    "k": "κ", "l": "λ", "m": "μ", "n": "ν", "c": "ξ", "o": "ο", "p": "π", "r": "ρ", "s": "σ",
+    "t": "τ", "u": "υ", "f": "φ", "x": "χ", "y": "ψ", "w": "ω", "v": "ϝ",
+}
+MARKS = {")": "̓", "(": "̔", "/": "́", "\\": "̀", "=": "͂", "|": "ͅ", "+": "̈"}
+ORDER = {"̓": 0, "̔": 0, "̈": 0, "́": 1, "̀": 1, "͂": 1, "ͅ": 2}
+
+
+def nfc(s):
+    return unicodedata.normalize("NFC", s)
+
+
+def from_beta(text):
+    """Beta Code to Unicode. Capitals are written *, then any marks, then the letter."""
+    out, i = [], 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "*":
+            j = i + 1
+            marks = []
+            while j < len(text) and text[j] in MARKS:
+                marks.append(MARKS[text[j]])
+                j += 1
+            if j < len(text) and text[j].lower() in LETTERS:
+                out.append([LETTERS[text[j].lower()].upper(), marks])
+                i = j + 1
+                continue
+            i = j
+            continue
+        if ch.lower() in LETTERS:
+            out.append([LETTERS[ch.lower()], []])
+        elif ch in MARKS and out and isinstance(out[-1], list):
+            out[-1][1].append(MARKS[ch])
+        else:
+            out.append(ch)
+        i += 1
+    s = "".join(c if isinstance(c, str) else c[0] + "".join(sorted(c[1], key=ORDER.get)) for c in out)
+    s = re.sub(r"σ(?=$|[^\ẁ-ͯ])", "ς", nfc(s))
+    return nfc(s)
+
+
+def short_gloss(text):
+    """First senses of a Dodson gloss, cut at a comma or semicolon to fit a card."""
+    g = re.sub(r"\s+", " ", text.strip().rstrip("."))
+    g = g.split(";")[0]
+    if len(g) <= MAX_GLOSS:
+        return g
+    parts, out = g.split(", "), ""
+    for p in parts:
+        cand = p if not out else out + ", " + p
+        if len(cand) > MAX_GLOSS and out:
+            break
+        out = cand
+    return out
+
+
+def kotlin_string(s):
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$") + '"'
+
+
+def main(nt_dir, dodson_path, out_path):
+    freq = Counter()
+    for name in sorted(os.listdir(nt_dir)):
+        if name.endswith("-morphgnt.txt"):
+            with open(os.path.join(nt_dir, name), encoding="utf-8") as fh:
+                for line in fh:
+                    parts = line.split()
+                    if len(parts) == 7:
+                        freq[nfc(parts[6])] += 1
+
+    lexicon = {}
+    with open(dodson_path, encoding="utf-8") as fh:
+        for row in csv.DictReader(fh, delimiter="\t"):
+            entry = from_beta(row["Greek Word"])
+            lemma = entry.split(",")[0].strip()
+            lexicon.setdefault(lemma, (entry, short_gloss(row["English Definition (brief)"])))
+            # Match lemmas regardless of a final grave or a capital, as spellings vary slightly.
+            lexicon.setdefault(lemma.lower(), lexicon[lemma])
+
+    words, missing = [], []
+    for lemma, count in sorted(freq.items(), key=lambda kv: (-kv[1], kv[0])):
+        if count < MIN_FREQ:
+            break
+        hit = lexicon.get(lemma) or lexicon.get(lemma.lower()) or FALLBACK.get(lemma)
+        if hit is None:
+            missing.append((lemma, count))
+            continue
+        entry, gloss = hit
+        words.append((lemma, entry, gloss, count))
+
+    lines = [
+        "package io.github.hlaolil.greekparadigms",
+        "",
+        "// Generated by tools/build_vocabulary.py. Do not edit by hand.",
+        "// Every word used at least %d times in the Greek New Testament, most frequent first." % MIN_FREQ,
+        "// Frequencies: MorphGNT (CC BY-SA 3.0). Glosses: Dodson's Greek Lexicon (public domain).",
+        "// Each line: lemma | dictionary entry | gloss | NT occurrences",
+        "",
+        "internal val VOCABULARY_DATA: List<String> = listOf(",
+    ]
+    for lemma, entry, gloss, count in words:
+        row = "|".join(x.replace("|", "/") for x in (lemma, entry, gloss, str(count)))
+        lines.append("    " + kotlin_string(row) + ",")
+    lines.append(")")
+    with open(out_path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+
+    print("words: %d (used %d+ times), no lexicon entry: %d" % (len(words), MIN_FREQ, len(missing)))
+    for lemma, count in missing:
+        print("  missing: %s (%d×)" % (lemma, count))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4:
+        sys.exit(__doc__)
+    main(*sys.argv[1:])

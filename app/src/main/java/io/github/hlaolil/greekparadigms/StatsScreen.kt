@@ -42,7 +42,8 @@ import kotlin.math.roundToInt
 
 @Composable
 fun StatsScreen(progress: Progress, today: Long, onBack: () -> Unit, onStrengthen: (List<Form>) -> Unit = {}) {
-    val all = paradigms.flatMap { it.forms }
+    val all = grammarForms
+    val words = vocabParadigms.flatMap { it.forms }
     val mastered = progress.masteredCount(all)
     val seen = progress.seenCount(all)
     val reps = progress.cards.values.sumOf { it.reps }
@@ -59,6 +60,11 @@ fun StatsScreen(progress: Progress, today: Long, onBack: () -> Unit, onStrengthe
                         Stat("$mastered", "mastered")
                         Stat("$seen", "seen")
                         Stat("${all.size}", "total forms")
+                    }
+                    Row(Modifier.fillMaxWidth().padding(bottom = 20.dp), horizontalArrangement = Arrangement.SpaceAround) {
+                        Stat("${progress.masteredCount(words)}", "words mastered")
+                        Stat("${progress.seenCount(words)}", "words seen")
+                        Stat("${words.size}", "NT words 20+×")
                     }
                     Row(Modifier.fillMaxWidth().padding(bottom = 20.dp), horizontalArrangement = Arrangement.SpaceAround) {
                         Stat("🔥 ${progress.streak(today)}", "day streak")
@@ -105,7 +111,7 @@ fun StatsScreen(progress: Progress, today: Long, onBack: () -> Unit, onStrengthe
                                 Column(Modifier.weight(1f)) {
                                     Text(f.display, style = MaterialTheme.typography.titleMedium)
                                     Text(
-                                        "${paradigmById.getValue(f.paradigmId).lemma} · ${f.parse}",
+                                        "${f.source()} · ${f.label()}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -180,7 +186,7 @@ fun StatsScreen(progress: Progress, today: Long, onBack: () -> Unit, onStrengthe
                                 Column(Modifier.weight(1f)) {
                                     Text(f.display, style = MaterialTheme.typography.titleLarge)
                                     Text(
-                                        "${paradigmById.getValue(f.paradigmId).lemma} · ${f.parse}",
+                                        "${f.source()} · ${f.label()}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -270,6 +276,11 @@ fun SettingsScreen(
                     settings.requireAccents,
                 ) { onChange(settings.copy(requireAccents = it)) }
                 ToggleRow(
+                    "8-case names",
+                    "Call the cases genitive/ablative and locative/instrumental/dative, as Summers and some courses do.",
+                    settings.eightCase,
+                ) { onChange(settings.copy(eightCase = it)) }
+                ToggleRow(
                     "Shuffle cards",
                     "Learn the forms, not the order they come in.",
                     settings.shuffle,
@@ -310,7 +321,7 @@ fun SettingsScreen(
                         "(1, 2, 4, 8, 16… days); a miss brings it back today. A form counts as mastered once " +
                         "it is scheduled at least 8 days out.\n\n" +
                         "Greek text: SBL Greek New Testament, © 2010 Society of Biblical Literature and Logos Bible Software, CC BY 4.0. " +
-                        "Morphology: MorphGNT, CC BY-SA 3.0.",
+                        "Morphology and frequencies: MorphGNT, CC BY-SA 3.0. Glosses: Dodson's Greek Lexicon, public domain.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

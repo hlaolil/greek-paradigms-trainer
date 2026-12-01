@@ -71,7 +71,11 @@ fun App(state: AppState) {
     val progress = state.progress
     val today = state.today
 
-    CompositionLocalProvider(LocalNt provides state.corpus) {
+    CompositionLocalProvider(
+        LocalNt provides state.corpus,
+        LocalEightCase provides progress.settings.eightCase,
+        LocalChartTimes provides progress.chartTimes,
+    ) {
         when (val screen = state.screen) {
             Screen.Home -> HomeScreen(
                 progress = progress,
@@ -79,18 +83,29 @@ fun App(state: AppState) {
                 onOpen = { state.navigate(Screen.ParadigmDetail(it.id)) },
                 onReview = { state.startSession("Daily review", StudyMode.SMART, it) },
                 onLearn = { p -> state.startSession(p.lemma, StudyMode.SMART, p.forms.filter { progress.state(it.id)?.seen != true }) },
+                onLearnWords = { deck ->
+                    // Ten new words at a time, in frequency order.
+                    val fresh = deck.forms.filter { progress.state(it.id)?.seen != true }.take(10)
+                    state.startSession(deck.title.substringBefore(" ·"), StudyMode.SMART, fresh)
+                },
                 onStrengthen = { state.startSession("Strengthen", StudyMode.SMART, it) },
                 onStats = { state.navigate(Screen.Stats) },
                 onSettings = { state.navigate(Screen.Settings) },
             )
 
-            is Screen.ParadigmDetail -> ParadigmScreen(
-                paradigm = paradigmById.getValue(screen.paradigmId),
-                progress = progress,
-                today = today,
-                onBack = { state.back() },
-                onStudy = { mode, forms -> state.startSession(paradigmById.getValue(screen.paradigmId).lemma, mode, forms) },
-            )
+            is Screen.ParadigmDetail -> {
+                val p = paradigmById.getValue(screen.paradigmId)
+                ParadigmScreen(
+                    paradigm = p,
+                    progress = progress,
+                    today = today,
+                    onBack = { state.back() },
+                    onStudy = { mode, forms ->
+                        val title = if (p.category == Category.VOCABULARY) p.title.substringBefore(" ·") else p.lemma
+                        state.startSession(title, mode, forms)
+                    },
+                )
+            }
 
             is Screen.Study -> {
                 val now = Achievements.unlocked(progress)

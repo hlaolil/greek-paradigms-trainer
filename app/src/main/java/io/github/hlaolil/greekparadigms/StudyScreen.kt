@@ -51,6 +51,7 @@ import io.github.hlaolil.greekparadigms.ui.theme.GreekCardStyle
 import io.github.hlaolil.greekparadigms.ui.theme.GreekFamily
 import io.github.hlaolil.greekparadigms.ui.theme.GreekParadigmsTheme
 import io.github.hlaolil.greekparadigms.ui.theme.LocalExtraColors
+import kotlinx.coroutines.delay
 import kotlin.random.Random
 
 @Composable
@@ -85,9 +86,14 @@ fun StudyScreen(
 
         StatusRow(session, asked)
         val answer: (Boolean) -> Unit = { correct -> onAnswer(correct, asked) }
+        val chart = session.mode == StudyMode.CHART
+        if (chart) ChartTimer(session, form)
         when (asked) {
             StudyMode.FLASHCARD -> FlashcardCard(key, form, example, answer)
-            StudyMode.TYPE -> TypeCard(key, form, example, progress.settings.requireAccents, answer)
+            StudyMode.TYPE, StudyMode.CHART -> TypeCard(
+                key, form, if (chart) null else example, progress.settings.requireAccents, answer, autoAdvance = chart,
+            )
+            StudyMode.TRANSLATE -> TranslateCard(key, form, example, random, answer)
             StudyMode.CHOOSE -> ChooseFormCard(key, form, example, random, answer)
             StudyMode.PARSE -> ParseCard(key, form, example, random, answer)
             StudyMode.CONTEXT, StudyMode.SMART ->
@@ -148,7 +154,7 @@ private fun ExampleAfterAnswer(form: Form, example: NtExample?) {
 private fun Context(form: Form) {
     val p = paradigmById.getValue(form.paradigmId)
     Text(
-        "${p.lemma} · ${p.title}",
+        if (form.isVocab) p.title.substringBefore(" ·") else "${p.lemma} · ${p.title}",
         style = MaterialTheme.typography.labelLarge,
         fontFamily = GreekFamily,
         color = MaterialTheme.colorScheme.secondary,
@@ -170,7 +176,8 @@ private fun Prompt(text: String, greek: Boolean = false) {
 /** Other slots in the paradigm with the same spelling, e.g. accusative for ἔργον. */
 @Composable
 private fun AlsoParses(form: Form) {
-    val also = Choices.allParses(form).filter { it.id != form.id }.map { it.parse }.distinct()
+    val eight = LocalEightCase.current
+    val also = Choices.allParses(form).filter { it.id != form.id }.map { Terms.parse(it.parse, eight) }.distinct()
     if (also.isNotEmpty()) {
         Text(
             "Same form: ${also.joinToString("; ")}",
@@ -178,6 +185,32 @@ private fun AlsoParses(form: Form) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        )
+    }
+}
+
+/** The English meaning of a grammar form, or a vocabulary word's dictionary entry and gloss. */
+@Composable
+private fun Meaning(form: Form) {
+    val vocab = vocabByFormId[form.id]
+    val text = when {
+        vocab != null -> vocab.entry
+        else -> Translation.meaning(form)?.let { "“$it”" }
+    } ?: return
+    Text(
+        text,
+        style = MaterialTheme.typography.titleMedium,
+        fontFamily = if (vocab != null) GreekFamily else null,
+        color = MaterialTheme.colorScheme.primary,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+    )
+    if (vocab != null) {
+        Text(
+            vocab.gloss,
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -200,7 +233,8 @@ private fun FlashcardCard(key: String, form: Form, example: NtExample?, onAnswer
     CardColumn {
         Context(form)
         Spacer(Modifier.height(32.dp))
-        Prompt(form.parse)
+        // Vocabulary is learnt Greek → English first, the direction it's needed for reading.
+        if (form.isVocab) Prompt(form.display, greek = true) else Prompt(form.label())
         Spacer(Modifier.height(24.dp))
         if (!revealed) {
             Button(onClick = { revealed = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
@@ -209,7 +243,8 @@ private fun FlashcardCard(key: String, form: Form, example: NtExample?, onAnswer
         }
         AnimatedVisibility(revealed, enter = fadeIn()) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(form.display, style = GreekCardStyle, textAlign = TextAlign.Center)
+                if (!form.isVocab) Text(form.display, style = GreekCardStyle, textAlign = TextAlign.Center)
+                Meaning(form)
                 AlsoParses(form)
                 ExampleAfterAnswer(form, example)
                 Spacer(Modifier.height(24.dp))
@@ -231,19 +266,33 @@ private fun FlashcardCard(key: String, form: Form, example: NtExample?, onAnswer
 // --- Typing -------------------------------------------------------------------
 
 @Composable
-private fun TypeCard(key: String, form: Form, example: NtExample?, requireAccents: Boolean, onAnswer: (Boolean) -> Unit) {
+private fun TypeCard(
+    key: String,
+    form: Form,
+    example: NtExample?,
+    requireAccents: Boolean,
+    onAnswer: (Boolean) -> Unit,
+    autoAdvance: Boolean = false,
+) {
     var typed by rememberSaveable(key) { mutableStateOf("") }
     var verdict by rememberSaveable(key) { mutableStateOf<GreekText.Verdict?>(null) }
     var gaveUp by rememberSaveable(key) { mutableStateOf(false) }
     var latin by rememberSaveable { mutableStateOf(false) }
     val submit = { if (verdict == null && typed.isNotBlank()) verdict = GreekText.check(typed, form.answers, requireAccents) }
+    // Against the clock, a right answer moves straight on.
+    if (autoAdvance && verdict == GreekText.Verdict.CORRECT) {
+        LaunchedEffect(key) {
+            delay(350)
+            onAnswer(true)
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f)) {
             CardColumn {
                 Context(form)
                 Spacer(Modifier.height(16.dp))
-                Prompt(form.parse)
+                Prompt(form.label())
                 if (latin && verdict == null) {
                     OutlinedTextField(
                         value = typed,
@@ -270,7 +319,10 @@ private fun TypeCard(key: String, form: Form, example: NtExample?, requireAccent
                 val v = verdict
                 if (v != null) {
                     Feedback(v, form)
-                    ExampleAfterAnswer(form, example)
+                    if (!autoAdvance) {
+                        Meaning(form)
+                        ExampleAfterAnswer(form, example)
+                    }
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                         // Lets the learner overrule the checker, but only for an answer they actually gave.
@@ -357,11 +409,14 @@ private fun ChooseFormCard(key: String, form: Form, example: NtExample?, random:
     CardColumn {
         Context(form)
         Spacer(Modifier.height(16.dp))
-        Prompt(form.parse)
+        Prompt(form.label())
         options.forEachIndexed { i, option ->
             OptionButton(option, i, picked, correctIndex, greek = true) { if (picked == null) picked = i }
         }
-        ContinueAfterPick(picked, correctIndex, form, onAnswer) { ExampleAfterAnswer(form, example) }
+        ContinueAfterPick(picked, correctIndex, form, onAnswer) {
+            Meaning(form)
+            ExampleAfterAnswer(form, example)
+        }
     }
 }
 
@@ -374,10 +429,89 @@ private fun ParseCard(key: String, form: Form, example: NtExample?, random: Rand
         Context(form)
         Spacer(Modifier.height(8.dp))
         Prompt(form.answers.first(), greek = true)
-        options.forEachIndexed { i, option ->
-            OptionButton(option.parse, i, picked, correctIndex, greek = false) { if (picked == null) picked = i }
+        if (form.isVocab) {
+            Text(
+                "What does it mean?",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
         }
-        ContinueAfterPick(picked, correctIndex, form, onAnswer) { ExampleAfterAnswer(form, example) }
+        val eight = LocalEightCase.current
+        options.forEachIndexed { i, option ->
+            val text = if (option.isVocab) option.parse else Terms.parse(option.parse, eight)
+            OptionButton(text, i, picked, correctIndex, greek = false) { if (picked == null) picked = i }
+        }
+        ContinueAfterPick(picked, correctIndex, form, onAnswer) {
+            Meaning(form)
+            ExampleAfterAnswer(form, example)
+        }
+    }
+}
+
+/** Translation: see a Greek form, pick its English meaning. */
+@Composable
+private fun TranslateCard(key: String, form: Form, example: NtExample?, random: Random, onAnswer: (Boolean) -> Unit) {
+    val options = remember(key) { Translation.choices(form, random) }
+    if (options == null) {
+        ParseCard(key, form, example, random, onAnswer)
+        return
+    }
+    var picked by rememberSaveable(key) { mutableStateOf<Int?>(null) }
+    val correctIndex = options.indexOf(Translation.meaning(form))
+    CardColumn {
+        Context(form)
+        Spacer(Modifier.height(8.dp))
+        Prompt(form.answers.first(), greek = true)
+        Text(
+            "Translate",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+        options.forEachIndexed { i, option ->
+            OptionButton(option, i, picked, correctIndex, greek = false) { if (picked == null) picked = i }
+        }
+        ContinueAfterPick(picked, correctIndex, form, onAnswer) {
+            Text(
+                form.label(),
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            )
+            ExampleAfterAnswer(form, example)
+        }
+    }
+}
+
+/** The running clock for a "fill the chart" run, with the record to beat. */
+@Composable
+private fun ChartTimer(session: Session, form: Form) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(session.startedAt) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(100)
+        }
+    }
+    val best = LocalChartTimes.current[form.paradigmId]
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "⏱ ${seconds(now - session.startedAt)}",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
+        if (best != null) {
+            Text(
+                "Record ${seconds(best)}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -394,7 +528,7 @@ private fun ContextCard(key: String, form: Form, example: NtExample, random: Ran
     val nt = LocalNt.current
     CardColumn {
         Text(
-            "Parse the highlighted word",
+            if (form.isVocab) "What does the highlighted word mean?" else "Parse the highlighted word",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.secondary,
             textAlign = TextAlign.Center,
@@ -411,14 +545,18 @@ private fun ContextCard(key: String, form: Form, example: NtExample, random: Ran
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(16.dp))
+        val eight = LocalEightCase.current
         options.forEachIndexed { i, option ->
-            OptionButton(Choices.label(option, mixed), i, picked, correctIndex, greek = false) { if (picked == null) picked = i }
+            val text = if (option.isVocab) option.parse else Terms.parse(Choices.label(option, mixed), eight)
+            OptionButton(text, i, picked, correctIndex, greek = false) { if (picked == null) picked = i }
         }
         ContinueAfterPick(picked, correctIndex, form, onAnswer) {
             val p = paradigmById.getValue(form.paradigmId)
             Spacer(Modifier.height(8.dp))
+            val word = example.word.trimEnd(',', '.', ';', '·', ':')
             Text(
-                "${example.word.trimEnd(',', '.', ';', '·', ':')} = ${p.title.lowercase()}, ${form.parse}" +
+                if (form.isVocab) "$word is a form of ${vocabByFormId[form.id]?.entry ?: form.display}: ${form.parse}"
+                else "$word = ${p.title.lowercase()}, ${form.label()}" +
                     if (example.exact) "" else " (like ${form.display})",
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
@@ -507,6 +645,25 @@ private fun Results(
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.secondary,
         )
+        val chart = session.chartOf
+        if (chart != null) {
+            val best = progress.chartTimes[chart.id]
+            Text(
+                "⏱ ${seconds(session.elapsedMs)}",
+                style = MaterialTheme.typography.displayMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                when {
+                    !session.perfect -> "Fill the chart without a miss to set a record."
+                    best == session.elapsedMs -> "New record for ${chart.title.lowercase()}!"
+                    best != null -> "Your record is ${seconds(best)}."
+                    else -> ""
+                },
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+        }
         Text("$pct%", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.primary)
         Text(
             "${session.correct} of ${session.total} right first time",
@@ -576,7 +733,7 @@ private fun Results(
                     if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(f.parse, style = MaterialTheme.typography.bodyMedium)
+                            Text(f.label(), style = MaterialTheme.typography.bodyMedium)
                             Text(
                                 paradigmById.getValue(f.paradigmId).let { "${it.lemma} · ${it.title}" },
                                 style = MaterialTheme.typography.labelSmall,

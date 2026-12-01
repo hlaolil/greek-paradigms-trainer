@@ -43,6 +43,7 @@ VERBS = {
     "fut_act": (LUO, "F", "A", "I"), "fut_mid": (LUO, "F", "M", "I"), "fut_pass": (LUO, "F", "P", "I"),
     "aor_act": (LUO, "A", "A", "I"), "aor_mid": (LUO, "A", "M", "I"), "aor_pass": (LUO, "A", "P", "I"),
     "aor2_act": ("λαμβάνω", "A", "A", "I"),
+    "liq_fut": ("μένω", "F", "A", "I"), "liq_aor": ("μένω", "A", "A", "I"),
     "perf_act": (LUO, "X", "A", "I"), "perf_mp": (LUO, "X", "MP", "I"),
     "agapao": ("ἀγαπάω", "P", "A", "I"), "poieo": ("ποιέω", "P", "A", "I"),
     "plerooo": ("πληρόω", "P", "A", "I"), "didomi": ("δίδωμι", "P", "A", "I"),
@@ -58,7 +59,7 @@ OTHER_LEMMAS = {
     "heis": "εἷς", "alethes": "ἀληθής",
     "arche": "ἀρχή", "hemera": "ἡμέρα", "doxa": "δόξα", "prophetes": "προφήτης", "logos": "λόγος",
     "ergon": "ἔργον", "sarx": "σάρξ", "pater": "πατήρ", "pneuma": "πνεῦμα", "polis": "πόλις",
-    "basileus": "βασιλεύς", "genos": "γένος",
+    "basileus": "βασιλεύς", "genos": "γένος", "charis": "χάρις", "hydor": "ὕδωρ",
 }
 # Personal pronouns are not tagged for gender.
 NO_GENDER = {"ego", "su"}
@@ -218,14 +219,25 @@ def main(forms_path, nt_dir, out_path):
     for form_id, pid, col_label, parse, answers in forms:
         answers = [nfc(a) for a in answers.split("/")]
         spellings = {accent_key(x) for a in answers for x in expand(a)}
-        lemma = VERBS[pid][0] if pid in VERBS else OTHER_LEMMAS[pid]
-        cons = constraints(pid, col_label, parse)
+        vocab = pid.startswith("vocab")
+        if vocab:
+            lemma = answers[0]  # a vocabulary word: every occurrence, in any form
+        elif pid in VERBS:
+            lemma = VERBS[pid][0]
+        elif pid in OTHER_LEMMAS:
+            lemma = OTHER_LEMMAS[pid]
+        else:
+            # Charts of endings, the alphabet and the like: nothing to look up.
+            out.append("F\t%s\t0\t0" % form_id)
+            stats["chart"] += 1
+            continue
+        cons = {} if vocab else constraints(pid, col_label, parse)
 
         tagged = [w for w in by_lemma[lemma] if matches(w["code"], cons)]
         def attested(w):
             return any(accent_key(x) in spellings for x in expand(w["norm"]))
-        exact = [w for w in tagged if attested(w)]
-        for w in tagged:
+        exact = tagged if vocab else [w for w in tagged if attested(w)]
+        for w in ([] if vocab else tagged):
             if not attested(w):
                 mismatches.append((form_id, w["norm"], reference(w["bcv"])))
 
@@ -258,8 +270,8 @@ def main(forms_path, nt_dir, out_path):
     with open(out_path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(out) + "\n")
 
-    print("forms: %d  with exact NT examples: %d  pattern only: %d  none: %d"
-          % (len(forms), stats["exact"], stats["pattern"], stats["none"]))
+    print("forms: %d  with exact NT examples: %d  pattern only: %d  none: %d  charts: %d"
+          % (len(forms), stats["exact"], stats["pattern"], stats["none"], stats["chart"]))
     if mismatches:
         agg = defaultdict(list)
         for form_id, norm, ref in mismatches:
