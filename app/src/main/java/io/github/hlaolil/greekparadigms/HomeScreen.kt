@@ -44,6 +44,7 @@ fun HomeScreen(
     onOpen: (Paradigm) -> Unit,
     onReview: (List<Form>) -> Unit,
     onLearn: (Paradigm) -> Unit,
+    onLearnWords: (Paradigm) -> Unit,
     onStrengthen: (List<Form>) -> Unit,
     onStats: () -> Unit,
     onSettings: () -> Unit,
@@ -61,7 +62,11 @@ fun HomeScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
             ) {
                 item {
-                    TodayCard(progress, today, onReview, onLearn, onStrengthen, onStart = { onOpen(paradigms.first()) })
+                    TodayCard(
+                        progress, today, onReview, onLearn, onLearnWords, onStrengthen,
+                        onStart = { onOpen(paradigmById.getValue("art")) },
+                        onAlphabet = { onOpen(paradigmById.getValue("alphabet")) },
+                    )
                 }
                 item { VerseOfTheDay(progress, today) }
                 item {
@@ -103,8 +108,10 @@ private fun TodayCard(
     today: Long,
     onReview: (List<Form>) -> Unit,
     onLearn: (Paradigm) -> Unit,
+    onLearnWords: (Paradigm) -> Unit,
     onStrengthen: (List<Form>) -> Unit,
     onStart: () -> Unit,
+    onAlphabet: () -> Unit,
 ) {
     val queue = progress.reviewQueue(today)
     val due = progress.dueForms(today).size
@@ -158,6 +165,7 @@ private fun TodayCard(
                 )
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) { Text("Begin with ὁ, ἡ, τό") }
+                TextButton(onClick = onAlphabet, modifier = Modifier.fillMaxWidth()) { Text("New to Greek? Start with the alphabet") }
             } else {
                 if (queue.isNotEmpty()) {
                     Button(onClick = { onReview(queue) }, modifier = Modifier.fillMaxWidth()) {
@@ -170,6 +178,13 @@ private fun TodayCard(
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = { onLearn(next) }, modifier = Modifier.fillMaxWidth()) {
                         Text("Continue path: ${next.lemma} · ${next.title}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                progress.nextVocabDeck()?.let { deck ->
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = { onLearnWords(deck) }, modifier = Modifier.fillMaxWidth()) {
+                        val known = vocabParadigms.flatMap { it.forms }.count { progress.state(it.id)?.seen == true }
+                        Text(if (known == 0) "Learn the most common NT words" else "Learn new words · $known of ${vocabulary.size} so far")
                     }
                 }
                 if (fading.isNotEmpty()) {
@@ -214,7 +229,11 @@ private fun VerseOfTheDay(progress: Progress, today: Long) {
             Spacer(Modifier.height(6.dp))
             val p = paradigmById.getValue(form.paradigmId)
             Text(
-                "${example.reference} · ${example.word.trimEnd(',', '.', ';', '·', ':')}: ${form.parse} (${p.lemma}${if (example.exact) "" else ", pattern from ${example.lemma}"})",
+                buildString {
+                    append(example.reference + " · " + example.word.trimEnd(',', '.', ';', '·', ':') + ": ")
+                    if (form.isVocab) append("a form of ${vocabByFormId[form.id]?.entry ?: form.display}, ${form.parse}")
+                    else append("${form.label()} (${p.lemma}${if (example.exact) "" else ", pattern from ${example.lemma}"})")
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -278,6 +297,6 @@ private fun ParadigmRow(p: Paradigm, progress: Progress, today: Long, onClick: (
 @Composable
 fun HomeScreenPreview() {
     GreekParadigmsTheme {
-        HomeScreen(Progress(), 0, {}, {}, {}, {}, {}, {})
+        HomeScreen(Progress(), 0, {}, {}, {}, {}, {}, {}, {})
     }
 }

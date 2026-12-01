@@ -8,7 +8,9 @@ enum class StudyMode(val title: String, val blurb: String) {
     TYPE("Type it", "Spell the form on a polytonic Greek keyboard"),
     CHOOSE("Pick the form", "Choose the right form from four"),
     PARSE("Parse it", "See a form and identify it"),
+    TRANSLATE("Translate it", "Pick the English meaning of each form"),
     CONTEXT("In context", "Parse the word in a real New Testament verse"),
+    CHART("Fill the chart", "Write out the whole paradigm in order, against the clock"),
 }
 
 /**
@@ -31,7 +33,20 @@ data class Session(
     val bestCombo: Int = 0,
     /** Set once the completion bonus has been paid, so it is paid only once. */
     val rewarded: Boolean = false,
+    /** Wall-clock start and end in milliseconds, for timed charts. */
+    val startedAt: Long = 0,
+    val endedAt: Long = 0,
 ) {
+    val elapsedMs: Long get() = (endedAt - startedAt).coerceAtLeast(0)
+
+    /** The paradigm this session covers completely, in table order, if it does: a chart run. */
+    val chartOf: Paradigm?
+        get() {
+            val pid = queue.firstOrNull()?.let { formById[it]?.paradigmId } ?: return null
+            val p = paradigmById.getValue(pid)
+            return if (mode == StudyMode.CHART && queue.distinct() == p.forms.map { it.id }) p else null
+        }
+
     val current: Form? get() = queue.getOrNull(position)?.let { formById[it] }
     val finished: Boolean get() = position >= queue.size
     val total: Int get() = queue.distinct().size
@@ -58,6 +73,8 @@ data class Session(
         val form = current ?: return mode
         return when (mode) {
             StudyMode.CONTEXT -> if (hasExample) StudyMode.CONTEXT else StudyMode.PARSE
+            StudyMode.TRANSLATE -> if (!form.isVocab && Translation.meaning(form) != null) StudyMode.TRANSLATE else StudyMode.PARSE
+            StudyMode.CHART -> StudyMode.TYPE
             StudyMode.SMART -> when {
                 form.id in firstTry -> StudyMode.CHOOSE
                 state == null || !state.seen -> StudyMode.FLASHCARD
@@ -75,7 +92,7 @@ data class Session(
      * answer earns XP by difficulty, a corrected retry a little, and every fifth
      * correct answer in a row a combo bonus.
      */
-    fun answer(isCorrect: Boolean, asked: StudyMode = mode): Session {
+    fun answer(isCorrect: Boolean, asked: StudyMode = mode, now: Long = 0): Session {
         val form = current ?: return this
         val nextCombo = if (isCorrect) combo + 1 else 0
         val gained = when {
@@ -87,7 +104,8 @@ data class Session(
         var q = queue
         var r = retries
         val used = retries[form.id] ?: 0
-        if (!isCorrect && used < MAX_RETRIES) {
+        // A chart is written in order, so a miss isn't asked again until the next run.
+        if (!isCorrect && used < MAX_RETRIES && mode != StudyMode.CHART) {
             val at = (position + 1 + REINSERT_GAP).coerceAtMost(queue.size)
             q = queue.toMutableList().apply { add(at, form.id) }
             r = retries + (form.id to used + 1)
@@ -95,7 +113,7 @@ data class Session(
         return copy(
             queue = q, position = position + 1, firstTry = first, retries = r,
             xp = xp + gained, combo = nextCombo, bestCombo = maxOf(bestCombo, nextCombo),
-        )
+        ).let { if (it.finished && endedAt == 0L) it.copy(endedAt = now) else it }
     }
 
     /** One tab-separated line, so a session in progress can outlive the app's process. */
@@ -107,7 +125,7 @@ data class Session(
         queue.joinToString(","),
         firstTry.entries.joinToString(",") { "${it.key}=${if (it.value) 1 else 0}" },
         retries.entries.joinToString(",") { "${it.key}=${it.value}" },
-        "$xp,$combo,$bestCombo,${if (rewarded) 1 else 0}",
+        "$xp,$combo,$bestCombo,${if (rewarded) 1 else 0},$startedAt,$endedAt",
     ).joinToString("\t")
 
     companion object {
@@ -121,8 +139,8 @@ data class Session(
         fun xpFor(mode: StudyMode): Int = when (mode) {
             StudyMode.FLASHCARD -> 5
             StudyMode.CHOOSE -> 8
-            StudyMode.PARSE, StudyMode.CONTEXT, StudyMode.SMART -> 10
-            StudyMode.TYPE -> 15
+            StudyMode.PARSE, StudyMode.CONTEXT, StudyMode.TRANSLATE, StudyMode.SMART -> 10
+            StudyMode.TYPE, StudyMode.CHART -> 15
         }
 
         /** Restores a [serialize]d session, or null if it is corrupt or refers to forms that no longer exist. */
@@ -132,7 +150,7 @@ data class Session(
             fun pairs(s: String) = list(s).associate { it.substringBefore('=') to it.substringAfter('=') }
             val queue = list(f[4])
             if (queue.any { it !in formById }) return null
-            val extra = f.getOrNull(7)?.split(",")?.map { it.toInt() }
+            val extra = f.getOrNull(7)?.split(",")?.map { it.toLong() }
             Session(
                 title = f[0],
                 mode = StudyMode.valueOf(f[1]),
@@ -141,16 +159,23 @@ data class Session(
                 queue = queue,
                 firstTry = pairs(f[5]).mapValues { it.value == "1" },
                 retries = pairs(f[6]).mapValues { it.value.toInt() },
-                xp = extra?.getOrNull(0) ?: 0,
-                combo = extra?.getOrNull(1) ?: 0,
-                bestCombo = extra?.getOrNull(2) ?: 0,
-                rewarded = extra?.getOrNull(3) == 1,
+                xp = extra?.getOrNull(0)?.toInt() ?: 0,
+                combo = extra?.getOrNull(1)?.toInt() ?: 0,
+                bestCombo = extra?.getOrNull(2)?.toInt() ?: 0,
+                rewarded = extra?.getOrNull(3) == 1L,
+                startedAt = extra?.getOrNull(4) ?: 0,
+                endedAt = extra?.getOrNull(5) ?: 0,
             )
         }.getOrNull()
 
-        fun start(title: String, mode: StudyMode, forms: List<Form>, shuffle: Boolean, seed: Int = Random.nextInt()): Session {
+        fun start(
+            title: String, mode: StudyMode, forms: List<Form>, shuffle: Boolean,
+            seed: Int = Random.nextInt(), now: Long = 0,
+        ): Session {
             val ids = forms.map { it.id }
-            return Session(title, mode, if (shuffle) ids.shuffled(Random(seed)) else ids, seed = seed)
+            // A chart is always written in table order.
+            val ordered = if (shuffle && mode != StudyMode.CHART) ids.shuffled(Random(seed)) else ids
+            return Session(title, mode, ordered, seed = seed, startedAt = now)
         }
     }
 }
@@ -166,6 +191,8 @@ object Choices {
             if (distractors.size == 3) break
             if (GreekText.sameForm(f.answers, form.answers)) continue
             if (distractors.any { GreekText.sameForm(it.answers, f.answers) }) continue
+            // Two words with the same gloss (εἰ and ἐάν, "if") would both be right.
+            if (form.isVocab && f.parse == form.parse) continue
             distractors += f
         }
         return (distractors.map { it.display } + form.display).shuffled(random)
@@ -178,7 +205,9 @@ object Choices {
      */
     fun parses(form: Form, random: Random): List<Form> {
         val own = paradigmById.getValue(form.paradigmId)
-        val others = own.forms.filter { it.id != form.id && !GreekText.sameForm(it.answers, form.answers) }
+        val others = own.forms.filter {
+            it.id != form.id && it.parse != form.parse && !GreekText.sameForm(it.answers, form.answers)
+        }
             .distinctBy { it.parse }
             .shuffled(random)
             .take(3)
@@ -198,7 +227,8 @@ object Choices {
             it.id != own.id && it.category == own.category &&
                 (it.lemma == own.lemma || own.category == Category.PARTICIPLES)
         }
-        fun usable(f: Form) = f.id != form.id && !GreekText.sameForm(f.answers, form.answers)
+        fun usable(f: Form) = f.id != form.id && !GreekText.sameForm(f.answers, form.answers) &&
+            !(f.paradigmId == form.paradigmId && f.parse == form.parse)
         // Same person/number (or case) in another tense is the most instructive distractor.
         val otherTense = relatives.flatMap { it.forms }.filter { usable(it) && it.parse == form.parse }.shuffled(random)
         val samePara = own.forms.filter(::usable).distinctBy { it.parse }.shuffled(random)

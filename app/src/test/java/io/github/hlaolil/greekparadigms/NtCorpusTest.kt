@@ -32,7 +32,8 @@ class NtCorpusTest {
 
     @Test
     fun exactExamplesShowTheFormItself() {
-        allForms.forEach { f ->
+        // Vocabulary examples show the word in any of its forms, so only grammar forms are checked.
+        grammarForms.forEach { f ->
             corpus.examples(f.id).filter { it.exact }.forEach { ex ->
                 val spellings = f.answers.flatMap { GreekText.expand(it) }.map(::letters)
                 assertTrue("${f.id}: ${ex.word} (${ex.reference}) is not ${f.display}", letters(ex.word) in spellings)
@@ -61,6 +62,16 @@ class NtCorpusTest {
         // No vocative of ἀρχή in the NT: no examples, and the app says so rather than inventing one.
         assertEquals(NtFrequency(0, 0), corpus.frequency("arche:vocative-singular"))
         assertFalse(corpus.hasExamples("arche:vocative-singular"))
+    }
+
+    @Test
+    fun vocabularyExamplesUseTheWord() {
+        assertEquals(330, corpus.frequency(vocabFormId("λόγος")).exact)
+        assertTrue(corpus.examples(vocabFormId("ἀγάπη")).any { it.reference == "1 John 4:8" })
+        vocabParadigms.flatMap { it.forms }.forEach { f ->
+            assertEquals(f.id, vocabByFormId.getValue(f.id).count, corpus.frequency(f.id).exact)
+            corpus.examples(f.id).forEach { assertEquals(f.display, it.lemma) }
+        }
     }
 
     @Test

@@ -237,3 +237,9 @@ fun NtExampleCard(example: NtExample, frequency: NtFrequency?, modifier: Modifie
 
 /** Gives screens access to the NT corpus without threading it through every call. */
 val LocalNt = staticCompositionLocalOf { NtCorpus.EMPTY }
+
+/** Chart records by paradigm, for the timer in "fill the chart". */
+val LocalChartTimes = staticCompositionLocalOf<Map<String, Long>> { emptyMap() }
+
+/** "23.4 s" */
+fun seconds(millis: Long): String = "%.1f s".format(millis.coerceAtLeast(0) / 1000.0)

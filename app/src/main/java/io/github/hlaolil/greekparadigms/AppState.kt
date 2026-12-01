@@ -46,6 +46,7 @@ class AppState(
     private val clock: () -> Long = ::today,
     /** NT occurrences and example phrases; empty in tests that don't load the asset. */
     val corpus: NtCorpus = NtCorpus.EMPTY,
+    private val millis: () -> Long = System::currentTimeMillis,
 ) {
     var progress by mutableStateOf(initial)
         private set
@@ -109,14 +110,14 @@ class AppState(
     fun startSession(title: String, mode: StudyMode, forms: List<Form>) {
         if (forms.isEmpty()) return
         achievementsAtStart = Achievements.unlocked(progress)
-        navigate(Screen.Study(Session.start(title, mode, forms, progress.settings.shuffle)))
+        navigate(Screen.Study(Session.start(title, mode, forms, progress.settings.shuffle, now = millis())))
     }
 
     /** Starts over in place, e.g. "practise the missed" from the results screen. */
     fun restartSession(title: String, mode: StudyMode, forms: List<Form>) {
         if (forms.isEmpty()) return
         achievementsAtStart = Achievements.unlocked(progress)
-        replaceTop(Screen.Study(Session.start(title, mode, forms, progress.settings.shuffle)))
+        replaceTop(Screen.Study(Session.start(title, mode, forms, progress.settings.shuffle, now = millis())))
     }
 
     fun record(form: Form, correct: Boolean, xp: Int = 0) {
@@ -130,7 +131,7 @@ class AppState(
      */
     fun answer(session: Session, correct: Boolean, asked: StudyMode) {
         val form = session.current ?: return
-        val next = session.answer(correct, asked)
+        val next = session.answer(correct, asked, now = millis())
         val gained = next.xp - session.xp
         if (session.isFirstAttempt) record(form, correct, gained)
         else if (gained > 0) { refreshDay(); update(progress.addXp(gained, today)) }
@@ -141,7 +142,10 @@ class AppState(
     fun finishSession(session: Session) {
         if (!session.finished || session.rewarded) return
         refreshDay()
-        update(progress.completeLesson(session.perfect, session.completionBonus, today))
+        var p = progress.completeLesson(session.perfect, session.completionBonus, today)
+        val chart = session.chartOf
+        if (chart != null && session.perfect) p = p.recordChartTime(chart.id, session.elapsedMs)
+        update(p)
         if (screen == Screen.Study(session)) replaceTop(Screen.Study(session.copy(rewarded = true)))
     }
 

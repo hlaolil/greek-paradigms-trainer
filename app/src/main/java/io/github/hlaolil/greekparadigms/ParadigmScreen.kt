@@ -21,6 +21,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -126,11 +127,30 @@ fun ParadigmScreen(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                val modes = StudyMode.entries.filter { it != StudyMode.CONTEXT || paradigm.forms.any { f -> nt.hasExamples(f.id) } }
+                val vocab = paradigm.category == Category.VOCABULARY
+                val modes = StudyMode.entries.filter { mode ->
+                    when (mode) {
+                        StudyMode.CONTEXT -> paradigm.forms.any { nt.hasExamples(it.id) }
+                        StudyMode.TRANSLATE -> !vocab && Translation.hasMeanings(paradigm)
+                        StudyMode.CHART -> !vocab
+                        else -> true
+                    }
+                }
+                progress.chartTimes[paradigm.id]?.let {
+                    Text(
+                        "⏱ Chart record: ${seconds(it)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                }
                 modes.chunked(2).forEach { pair ->
                     Row(horizontalArrangement = SpacedBy8, modifier = Modifier.padding(vertical = 4.dp)) {
                         pair.forEach { mode ->
-                            ModeCard(mode, Modifier.weight(1f)) { onStudy(mode, studyForms) }
+                            // A chart is always the whole table, in order.
+                            ModeCard(mode, vocab, Modifier.weight(1f)) {
+                                onStudy(mode, if (mode == StudyMode.CHART) paradigm.forms else studyForms)
+                            }
                         }
                     }
                 }
@@ -180,7 +200,7 @@ fun ParadigmScreen(
                                     )
                                 }
                                 Text(
-                                    f.parse,
+                                    f.label(),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -205,6 +225,55 @@ fun ParadigmScreen(
     details?.let { id -> formById[id]?.let { FormDetails(it, progress, today, onDismiss = { details = null }) } }
 }
 
+/** A vocabulary deck as a list: word, dictionary entry, meaning and NT count, tinted by mastery. */
+@Composable
+private fun VocabList(paradigm: Paradigm, progress: Progress, covered: Boolean, onDetails: (Form) -> Unit) {
+    val extra = LocalExtraColors.current
+    val revealed = remember(paradigm.id, covered) { mutableStateOf(setOf<String>()) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+    ) {
+        paradigm.forms.forEachIndexed { i, form ->
+            val entry = vocabByFormId.getValue(form.id)
+            val tint = when (progress.state(form.id).mastery()) {
+                Mastery.MASTERED -> extra.mastered.copy(alpha = 0.12f)
+                Mastery.LEARNING -> extra.learning.copy(alpha = 0.14f)
+                Mastery.NEW -> MaterialTheme.colorScheme.surface.copy(alpha = 0f)
+            }
+            val hidden = covered && form.id !in revealed.value
+            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(tint)
+                    .clickable {
+                        if (!covered) onDetails(form)
+                        else revealed.value = if (form.id in revealed.value) revealed.value - form.id else revealed.value + form.id
+                    }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(entry.entry, fontFamily = GreekFamily, fontSize = 18.sp)
+                    Text(
+                        if (hidden) "tap to reveal" else entry.gloss,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (hidden) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    timesInNt(entry.count),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
 /** A form's parsing, memory strength, NT frequency and every NT example available. */
 @Composable
 private fun FormDetails(form: Form, progress: Progress, today: Long, onDismiss: () -> Unit) {
@@ -214,11 +283,17 @@ private fun FormDetails(form: Form, progress: Progress, today: Long, onDismiss: 
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        title = { Text(form.display, style = MaterialTheme.typography.headlineMedium) },
+        title = { Text(vocabByFormId[form.id]?.entry ?: form.display, style = MaterialTheme.typography.headlineMedium) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(form.parse, style = MaterialTheme.typography.bodyLarge)
-                val also = Choices.allParses(form).filter { it.id != form.id }.map { it.parse }.distinct()
+                Text(form.label(), style = MaterialTheme.typography.bodyLarge)
+                if (!form.isVocab) {
+                    Translation.meaning(form)?.let {
+                        Text("“$it”", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                val eight = LocalEightCase.current
+                val also = Choices.allParses(form).filter { it.id != form.id }.map { Terms.parse(it.parse, eight) }.distinct()
                 if (also.isNotEmpty()) {
                     Text(
                         "Also: ${also.joinToString("; ")}",
@@ -263,7 +338,7 @@ private fun FormDetails(form: Form, progress: Progress, today: Long, onDismiss: 
 }
 
 @Composable
-private fun ModeCard(mode: StudyMode, modifier: Modifier, onClick: () -> Unit) {
+private fun ModeCard(mode: StudyMode, vocab: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Card(
         onClick = onClick,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -272,7 +347,16 @@ private fun ModeCard(mode: StudyMode, modifier: Modifier, onClick: () -> Unit) {
         Column(Modifier.padding(14.dp)) {
             Text(mode.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
-            Text(mode.blurb, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val blurb = if (!vocab) mode.blurb else when (mode) {
+                StudyMode.SMART -> "Each word moves from recognising to recalling as you learn it"
+                StudyMode.FLASHCARD -> "See the Greek, recall the meaning"
+                StudyMode.TYPE -> "See the meaning, type the Greek"
+                StudyMode.CHOOSE -> "See the meaning, pick the Greek word"
+                StudyMode.PARSE -> "See the Greek, pick its meaning"
+                StudyMode.CONTEXT -> "Meet each word in a real New Testament verse"
+                else -> mode.blurb
+            }
+            Text(blurb, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -280,10 +364,19 @@ private fun ModeCard(mode: StudyMode, modifier: Modifier, onClick: () -> Unit) {
 /** The paradigm as a grid, each cell tinted by how well it is known. */
 @Composable
 fun ParadigmTable(paradigm: Paradigm, progress: Progress, covered: Boolean, onDetails: (Form) -> Unit = {}) {
+    if (paradigm.category == Category.VOCABULARY) {
+        VocabList(paradigm, progress, covered, onDetails)
+        return
+    }
+    val eight = LocalEightCase.current
     val extra = LocalExtraColors.current
     val revealed = remember(paradigm.id, covered) { mutableStateOf(setOf<String>()) }
     val outline = MaterialTheme.colorScheme.outlineVariant
-    val labelWidth = if (paradigm.rowLabels.any { it.length > 6 }) 72.dp else 52.dp
+    val labelWidth = when {
+        eight && paradigm.rowLabels.any { it.startsWith("Dat") } -> 96.dp
+        paradigm.rowLabels.any { it.length > 6 } -> 72.dp
+        else -> 52.dp
+    }
     val compact = paradigm.colLabels.size >= 3
 
     Column(
@@ -309,7 +402,7 @@ fun ParadigmTable(paradigm: Paradigm, progress: Progress, covered: Boolean, onDe
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    label,
+                    Terms.row(label, eight),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.width(labelWidth).padding(start = 12.dp),
@@ -335,7 +428,7 @@ fun ParadigmTable(paradigm: Paradigm, progress: Progress, covered: Boolean, onDe
                                         else revealed.value + form.id
                                     }
                                     .padding(vertical = 8.dp, horizontal = 4.dp)
-                                    .semantics { contentDescription = if (hidden) "${form.parse}, hidden" else "${form.parse}: ${form.display}" },
+                                    .semantics { contentDescription = if (hidden) "${Terms.parse(form.parse, eight)}, hidden" else "${Terms.parse(form.parse, eight)}: ${form.display}" },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(

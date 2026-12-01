@@ -69,6 +69,8 @@ data class Settings(
     val shuffle: Boolean = true,
     val dailyGoal: Int = 50, // XP per day
     val newPerReview: Int = 10,
+    /** Name cases in the 8-case system (genitive/ablative, locative/instrumental/dative), as some courses do. */
+    val eightCase: Boolean = false,
 )
 
 /**
@@ -90,6 +92,8 @@ data class Progress(
     val frozenDays: Set<Long> = emptySet(),
     val lessons: Int = 0,
     val perfectLessons: Int = 0,
+    /** Fastest flawless "fill the chart" time per paradigm, in milliseconds. */
+    val chartTimes: Map<String, Long> = emptyMap(),
 ) {
     fun state(formId: String): CardState? = cards[formId]
 
@@ -126,6 +130,12 @@ data class Progress(
         lessons = lessons + 1,
         perfectLessons = perfectLessons + if (perfect) 1 else 0,
     ).addXp(bonusXp, today)
+
+    /** Keeps [millis] as the chart record for [paradigmId] if it beats the old one. */
+    fun recordChartTime(paradigmId: String, millis: Long): Progress {
+        val best = chartTimes[paradigmId]
+        return if (best != null && best <= millis) this else copy(chartTimes = chartTimes + (paradigmId to millis))
+    }
 
     fun answeredOn(today: Long) = if (answeredDay == today) answeredToday else 0
     fun xpOn(today: Long) = if (xpDay == today) xpToday else 0
@@ -211,7 +221,9 @@ data class Progress(
     }
 
     /** The next paradigm along the learning path: the first, in course order, with unseen forms. */
-    fun nextOnPath(): Paradigm? = paradigms.firstOrNull { p -> p.forms.any { cards[it.id]?.seen != true } }
+    fun nextOnPath(): Paradigm? = paradigms.firstOrNull { p ->
+        p.category != Category.VOCABULARY && p.forms.any { cards[it.id]?.seen != true }
+    }
 
     val accuracy: Double
         get() {
@@ -238,12 +250,13 @@ data class Progress(
 
     fun serialize(): String = buildString {
         appendLine("v2")
-        appendLine("settings ${settings.requireAccents} ${settings.shuffle} ${settings.dailyGoal} ${settings.newPerReview}")
+        appendLine("settings ${settings.requireAccents} ${settings.shuffle} ${settings.dailyGoal} ${settings.newPerReview} ${settings.eightCase}")
         appendLine("today $answeredDay $answeredToday")
         appendLine("days ${studyDays.sorted().joinToString(",")}")
         appendLine("xp $xp $xpDay $xpToday")
         appendLine("freeze $freezes ${frozenDays.sorted().joinToString(",")}")
         appendLine("lessons $lessons $perfectLessons")
+        if (chartTimes.isNotEmpty()) appendLine("charts ${chartTimes.entries.joinToString(",") { "${it.key}=${it.value}" }}")
         cards.forEach { (id, c) ->
             appendLine("card $id ${c.box} ${c.due} ${c.reps} ${c.correct} ${c.lastSeen}")
         }
@@ -268,6 +281,7 @@ data class Progress(
                                 shuffle = f[2].toBoolean(),
                                 dailyGoal = f[3].toInt(),
                                 newPerReview = f.getOrNull(4)?.toInt() ?: Settings().newPerReview,
+                                eightCase = f.getOrNull(5)?.toBoolean() ?: false,
                             )
                         )
                         "today" -> p = p.copy(answeredDay = f[1].toLong(), answeredToday = f[2].toInt())
@@ -275,6 +289,10 @@ data class Progress(
                         "xp" -> p = p.copy(xp = f[1].toLong(), xpDay = f[2].toLong(), xpToday = f[3].toInt())
                         "freeze" -> p = p.copy(freezes = f[1].toInt(), frozenDays = days(f.getOrNull(2)))
                         "lessons" -> p = p.copy(lessons = f[1].toInt(), perfectLessons = f[2].toInt())
+                        "charts" -> p = p.copy(
+                            chartTimes = f[1].split(",").associate { it.substringBefore("=") to it.substringAfter("=").toLong() }
+                                .filterKeys { it in paradigmById }
+                        )
                         "card" -> {
                             // v1 saves used positional IDs; translate them to slot-named ones.
                             val id = if (f[1] in formById) f[1] else legacyFormIds[f[1]]
@@ -316,9 +334,17 @@ object Achievements {
         Achievement("nouns", "Declined", "Master every noun paradigm") { masteredCategory(it, Category.NOUNS) },
         Achievement("indicative", "Indicative", "Master every indicative verb paradigm") { masteredCategory(it, Category.INDICATIVE) },
         Achievement("participles", "Participle wrangler", "Master every participle") { masteredCategory(it, Category.PARTICIPLES) },
-        Achievement("m100", "Centurion", "Master 100 forms") { it.masteredCount(allForms) >= 100 },
-        Achievement("m300", "Grammarian", "Master 300 forms") { it.masteredCount(allForms) >= 300 },
-        Achievement("mall", "Every form", "Master all ${allForms.size} forms") { it.masteredCount(allForms) == allForms.size },
+        Achievement("alphabet", "Alpha to omega", "Master the alphabet") { masteredAll(it, "alphabet") },
+        Achievement("m100", "Centurion", "Master 100 forms") { it.masteredCount(grammarForms) >= 100 },
+        Achievement("m300", "Grammarian", "Master 300 forms") { it.masteredCount(grammarForms) >= 300 },
+        Achievement("mall", "Every form", "Master all ${grammarForms.size} forms") { it.masteredCount(grammarForms) == grammarForms.size },
+        Achievement("w50", "First words", "Master the 50 most frequent NT words") { masteredAll(it, "vocab1") },
+        Achievement("w300", "Wordsmith", "Master 300 words") { p -> vocabParadigms.flatMap { it.forms }.count { p.state(it.id)?.mastered == true } >= 300 },
+        Achievement("wall", "Lexicon", "Master all ${vocabulary.size} words used 20+ times") { p ->
+            vocabParadigms.flatMap { it.forms }.all { p.state(it.id)?.mastered == true }
+        },
+        Achievement("chart", "Against the clock", "Fill a whole chart without a miss") { it.chartTimes.isNotEmpty() },
+        Achievement("article25", "Under 25 seconds", "Fill the article chart in under 25 seconds") { (it.chartTimes["art"] ?: Long.MAX_VALUE) < 25_000 },
         Achievement("xp1000", "1,000 XP", "Earn 1,000 XP") { it.xp >= 1_000 },
         Achievement("xp10000", "10,000 XP", "Earn 10,000 XP") { it.xp >= 10_000 },
     )

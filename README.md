@@ -10,8 +10,15 @@ My purpose was to understand three things I had never worked with: how a declara
 
 # Features
 
+### Everything a first-year course tests
+* **Alphabet & endings**: the alphabet (name ↔ letter, in order), the case-ending charts for all three declensions, the present and imperfect endings with their connecting vowels, the vowel-contraction chart and the square of stops.
+* **Vocabulary**: all 635 words used 20 or more times in the NT, in 13 decks of 50, most frequent first, with dictionary entries (λόγος, ου, ὁ), glosses and NT counts. You learn Greek → English first, then English → Greek. Every word has real NT phrases, and "Learn new words" adds ten at a time.
+* **Translate it**: every verb, noun and pronoun form has its English meaning, e.g. λύομεν "we loose / we are loosing", ἐλύθησαν "they were loosed", λόγου "of a word". This mode asks for the meaning, with distractors from other tenses and voices.
+* **Fill the chart**: write out a whole paradigm in order against the clock, keeping your record for each one. Can you write the article in under 25 seconds?
+* **8-case names** if your course uses them: Gen/Abl and Loc/Ins/Dat instead of Gen and Dat.
+
 ### Learn from the Greek New Testament
-* **55 paradigms, 605 forms**: the article; personal, demonstrative, relative and interrogative pronouns; all three noun declensions (12 model nouns); 2-1-2, 3-1-3 and 3rd declension adjectives; the whole λύω indicative system; the 2nd aorist; εἰμί; α/ε/ο contract verbs; δίδωμι; subjunctives; imperatives; infinitives; and four participles. Every paradigm has a short teaching note.
+* **59 paradigms, 637 forms**: the article; personal, demonstrative, relative and interrogative pronouns; all three noun declensions (14 model nouns); 2-1-2, 3-1-3 and 3rd declension adjectives; the whole λύω indicative system; the 2nd aorist; the liquid future and aorist (μένω); εἰμί; α/ε/ο contract verbs; δίδωμι; subjunctives; imperatives; infinitives; and four participles. Every paradigm has a short teaching note.
 * **Real NT phrases for every form**: 1,400+ short phrases from the SBL Greek New Testament, with the form picked out, its reference, and how often it occurs in the NT. For example, ἐδάκρυσεν **ὁ** Ἰησοῦς (John 11:35), or οὐ δύναται **λυθῆναι** ἡ γραφή (John 10:35). λύω itself is rare in the NT, so its paradigms also show other regular verbs with exactly the same ending, such as ἀπεκρίθησαν for ἐλύθησαν. Forms that never occur in the NT say so plainly.
 * **"In context" drill**: parse a highlighted word in a real verse. The options mix tenses and voices, so you have to read the whole word.
 * **A daily NT phrase** on the home screen, drawn from forms you've studied.
@@ -31,7 +38,7 @@ My purpose was to understand three things I had never worked with: how a declara
 * **18 achievements**, e.g. master the article, a 30-day streak, 100 forms mastered, 10 flawless sessions.
 
 ### Drill your way
-* Six modes: Smart lesson, Flashcards, Type it (built-in polytonic keyboard or Beta Code, e.g. `lo/gos` gives λόγος), Pick the form, Parse it, and In context.
+* Eight modes: Smart lesson, Flashcards, Type it (built-in polytonic keyboard or Beta Code, e.g. `lo/gos` gives λόγος), Pick the form, Parse it, Translate it, In context, and Fill the chart.
 * Paradigm tables shaded by mastery, with a **Cover** mode for self-testing.
 * Search in Greek, with or without accents, or in Latin letters ("logos", "aorist", "ἐλύθην").
 * A scholarly light and dark theme.
@@ -44,6 +51,8 @@ My purpose was to understand three things I had never worked with: how a declara
   1. Export the forms: `EXPORT_FORMS=build/forms.tsv ./gradlew :app:testDebugUnitTest --tests '*FormsExport*'`
   2. Clone https://github.com/morphgnt/sblgnt
   3. Run `python3 tools/build_nt_examples.py app/build/forms.tsv path/to/sblgnt app/src/main/assets/nt_examples.tsv`
+* `Vocabulary.kt`, `VocabularyData.kt`: the NT vocabulary as study decks. `tools/build_vocabulary.py` generates the data from MorphGNT frequencies and Dodson's lexicon.
+* `Translation.kt`: English meanings for forms, and the 5- or 8-case names.
 * `GreekText.kt`: Unicode handling for polytonic Greek (normalisation, answer checking, keyboard composition, Beta Code).
 * `Progress.kt`, `Session.kt`: the spaced-repetition scheduler, saved progress, study sessions and multiple-choice generation. These are pure Kotlin and unit-tested.
 * `AppState.kt`: the single source of truth and back stack. It persists progress to SharedPreferences.
@@ -71,7 +80,10 @@ I built the app in **Android Studio**, writing **Kotlin** with **Jetpack Compose
 
 # Future Work
 
-* English glosses for the NT phrases
+* English translations of the NT phrases (e.g. from the public-domain World English Bible)
+* Morpheme breakdown of each form (λύ • ο • μεν), as in BBG's parsing exercises
+* Short sentences to translate, built from the vocabulary learned so far
+* A Biblical Hebrew edition (the Open Scripture Hebrew Bible has open morphology)
 * Add the rest of the μι verbs (τίθημι, ἵστημι) and more 3rd declension nouns
 * Export and import progress
 
@@ -80,5 +92,7 @@ I built the app in **Android Studio**, writing **Kotlin** with **Jetpack Compose
 Greek text: SBL Greek New Testament, © 2010 Society of Biblical Literature and Logos Bible Software, licensed CC BY 4.0 — https://sblgnt.com
 
 Morphological tagging: MorphGNT, licensed CC BY-SA 3.0 — https://github.com/morphgnt/sblgnt
+
+English glosses: Dodson's Greek Lexicon, public domain — https://github.com/biblicalhumanities/Dodson-Greek-Lexicon
 
 Lemma frequencies, form frequencies and the example phrases in `app/src/main/assets/nt_examples.tsv` were computed from the above. That file is a derived work, licensed CC BY-SA 3.0.

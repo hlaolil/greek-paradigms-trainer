@@ -81,10 +81,15 @@ class LearningTest {
     }
 
     @Test
-    fun thePathStartsWithTheArticleAndMovesOn() {
-        assertEquals("art", Progress().nextOnPath()!!.id)
-        val done = Progress(cards = article.forms.associate { it.id to CardState(1, 0, 1, 1, 0) })
+    fun thePathStartsWithTheAlphabetAndMovesOn() {
+        assertEquals("alphabet", Progress().nextOnPath()!!.id)
+        val first = paradigms[0]
+        val done = Progress(cards = first.forms.associate { it.id to CardState(1, 0, 1, 1, 0) })
         assertEquals(paradigms[1].id, done.nextOnPath()!!.id)
+        // Vocabulary has its own path, so the grammar path never ends in a word list.
+        val allGrammar = Progress(cards = grammarForms.associate { it.id to CardState(1, 0, 1, 1, 0) })
+        assertEquals(null, allGrammar.nextOnPath())
+        assertEquals("vocab1", allGrammar.nextVocabDeck()!!.id)
     }
 
     @Test

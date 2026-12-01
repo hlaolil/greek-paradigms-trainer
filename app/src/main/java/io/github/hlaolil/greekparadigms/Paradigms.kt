@@ -14,6 +14,90 @@ private val CASE_ABBR4 = listOf("Nom", "Gen", "Dat", "Acc")
 private val CASES4 = listOf("nominative", "genitive", "dative", "accusative")
 private fun num(col: Int) = if (col == 0) "singular" else "plural"
 
+// --- Alphabet & endings ----------------------------------------------------
+
+private val LETTER_NAMES = listOf(
+    "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa", "lambda", "mu",
+    "nu", "xi", "omicron", "pi", "rho", "sigma", "tau", "upsilon", "phi", "chi", "psi", "omega",
+)
+
+private val basics = listOf(
+    grid(
+        "alphabet", "α β γ", "the alphabet", "The Greek alphabet", Category.BASICS,
+        "24 letters, 7 of them vowels: α ε η ι ο υ ω. Sigma is written ς at the end of a word and σ elsewhere. " +
+            "A word beginning with a vowel or ρ has a breathing mark; the rough breathing (ἁ) sounds like h.",
+        rows = LETTER_NAMES.map { it.replaceFirstChar(Char::uppercase) },
+        cols = listOf("Letter"),
+        grid = listOf("α", "β", "γ", "δ", "ε", "ζ", "η", "θ", "ι", "κ", "λ", "μ", "ν", "ξ", "ο", "π", "ρ", "σ/ς", "τ", "υ", "φ", "χ", "ψ", "ω"),
+    ) { r, _ -> LETTER_NAMES[r] },
+    endings(
+        "end2", "-ος, -ου", "endings", "2nd declension case endings",
+        "The \"o\" declension. Masculine nouns like λόγος and neuters like ἔργον; neuter nominative and accusative are always alike. " +
+            "In the 8-case system the genitive also covers the ablative, and the dative the locative and instrumental.",
+        M to "ος ου ῳ ον οι ων οις ους",
+        N to "ον ου ῳ ον α ων οις α",
+    ),
+    endings(
+        "end1", "-η, -ης", "endings", "1st declension case endings",
+        "The \"a\" declension, mostly feminine. After ε, ι or ρ the α stays (ἡμέρα); otherwise η (ἀρχή). " +
+            "Masculines like προφήτης borrow -ου in the genitive singular. The genitive plural is always -ῶν.",
+        "η-type" to "η ης ῃ ην αι ων αις ας",
+        "α-type" to "α ας ᾳ αν αι ων αις ας",
+        "Masc. (-ης)" to "ης ου ῃ ην αι ων αις ας",
+    ),
+    endings(
+        "end3", "-ς, -ος", "endings", "3rd declension case endings",
+        "Added to a consonant stem (σαρκ-, πνευματ-). The nominative singular varies, so learn the genitive with the word: " +
+            "σάρξ, σαρκός. The neuter nominative singular often has no ending (—).",
+        "Masc./Fem." to "ς ος ι α/ν ες ων σι(ν) ας",
+        N to "- ος ι - α ων σι(ν) α",
+    ),
+    finite(
+        "end_prim_act", "-ω, -εις", "endings", "Present active endings", Category.BASICS,
+        "Primary active endings with their connecting vowel: ο before μ or ν, ε otherwise. " +
+            "The future uses the same endings after the σ of the future (λύσω).",
+        "ω εις ει ομεν ετε ουσι(ν)",
+    ),
+    finite(
+        "end_prim_mp", "-ομαι, -ῃ", "endings", "Present middle/passive endings", Category.BASICS,
+        "Primary middle/passive endings with their connecting vowel. 2nd singular -ῃ comes from -εσαι: the σ drops and the vowels contract.",
+        "ομαι ῃ εται ομεθα εσθε ονται",
+    ),
+    finite(
+        "end_sec_act", "-ον, -ες", "endings", "Imperfect active endings", Category.BASICS,
+        "Secondary active endings with their connecting vowel, used after the augment (ἔλυον). 1st singular and 3rd plural are alike.",
+        "ον ες ε(ν) ομεν ετε ον",
+    ),
+    finite(
+        "end_sec_mp", "-ομην, -ου", "endings", "Imperfect middle/passive endings", Category.BASICS,
+        "Secondary middle/passive endings with their connecting vowel. 2nd singular -ου comes from -εσο.",
+        "ομην ου ετο ομεθα εσθε οντο",
+    ),
+    grid(
+        "contract", "α ε ο + vowel", "contraction", "Vowel contractions", Category.BASICS,
+        "What happens when the stem vowel of a contract verb meets the connecting vowel. " +
+            "Rows are the stem vowel, columns the vowel that follows. (A notable exception: α + ει gives α in the infinitive ἀγαπᾶν.)",
+        rows = listOf("α", "ε", "ο"),
+        cols = listOf("ε", "ει", "η", "ῃ", "ο", "ου", "ω"),
+        grid = listOf(
+            "α ᾳ α ᾳ ω ω ω",
+            "ει ει η ῃ ου ου ω",
+            "ου οι ω οι ου ου ω",
+        ),
+    ) { r, c -> "${listOf("α", "ε", "ο")[r]} + ${listOf("ε", "ει", "η", "ῃ", "ο", "ου", "ω")[c]}" },
+    grid(
+        "stops", "π κ τ", "stops", "Square of stops", Category.BASICS,
+        "Stops are consonants that stop the flow of air. Before σ a labial makes ψ, a velar ξ, and a dental drops out: " +
+            "βλέπ-σω > βλέψω, σαρκ-ς > σάρξ, ἐλπιδ-ς > ἐλπίς.",
+        rows = listOf("Labial", "Velar", "Dental"),
+        cols = listOf("Unvoiced", "Voiced", "Aspirate", "+ σ"),
+        grid = listOf("π β φ ψ", "κ γ χ ξ", "τ δ θ σ"),
+    ) { r, c ->
+        val kind = listOf("labial", "velar", "dental")[r]
+        if (c == 3) "$kind + σ" else "$kind ${listOf("unvoiced", "voiced", "aspirate")[c]} stop"
+    },
+)
+
 // --- Article & pronouns ----------------------------------------------------
 
 private val pronouns = listOf(
@@ -145,6 +229,16 @@ private val nouns = listOf(
         "Stem γενεσ-. The σ between vowels drops and the vowels contract: γένεσ-ος > γένεος > γένους.",
         sg = "γένος γένους γένει γένος γένος", pl = "γένη γενῶν γένεσι(ν) γένη γένη",
     ),
+    noun(
+        "charis", "χάρις", "grace", "3rd decl. (dental stem)",
+        "Stem χαριτ-. The τ drops before σ (χάρις < χαριτ-ς, χάρισι < χαριτ-σι). The accusative singular is usually χάριν; χάριτα occurs twice (Acts 24:27, Jude 4).",
+        sg = "χάρις χάριτος χάριτι χάριν/χάριτα χάρις", pl = "χάριτες χαρίτων χάρισι(ν) χάριτας χάριτες",
+    ),
+    noun(
+        "hydor", "ὕδωρ", "water", "3rd decl. neuter (-ατ-)",
+        "Stem ὑδατ-, with a different nominative ὕδωρ. Like every neuter, nominative and accusative are alike.",
+        sg = "ὕδωρ ὕδατος ὕδατι ὕδωρ ὕδωρ", pl = "ὕδατα ὑδάτων ὕδασι(ν) ὕδατα ὕδατα",
+    ),
 )
 
 // --- Adjectives ------------------------------------------------------------
@@ -254,6 +348,17 @@ private val indicative = listOf(
         "aor2_act", "λαμβάνω", "I took, received", "2nd aorist active indicative", I,
         "Second aorist: augment + a changed stem (λαβ-) + the endings of the imperfect.",
         "ἔλαβον ἔλαβες ἔλαβε(ν) ἐλάβομεν ἐλάβετε ἔλαβον",
+    ),
+    finite(
+        "liq_fut", "μένω", "I will remain", "Liquid future active indicative", I,
+        "A stem ending in λ, μ, ν or ρ can't take σ, so the future adds εσ, the σ drops, and the vowels contract: " +
+            "the endings look like ποιέω's, with a circumflex (μενῶ).",
+        "μενῶ μενεῖς μενεῖ μενοῦμεν μενεῖτε μενοῦσι(ν)",
+    ),
+    finite(
+        "liq_aor", "μένω", "I remained", "Liquid aorist active indicative", I,
+        "No σ after a liquid: the aorist uses α alone, and the stem vowel usually lengthens to compensate (μεν- > ἔμεινα).",
+        "ἔμεινα ἔμεινας ἔμεινε(ν) ἐμείναμεν ἐμείνατε ἔμειναν",
     ),
     finite(
         "perf_act", "λύω", "I have loosed", "Perfect active indicative", I,
@@ -374,7 +479,12 @@ private val participles = listOf(
 )
 
 /** Every paradigm in the app, in display order. */
-val paradigms: List<Paradigm> by lazy { pronouns + nouns + adjectives + indicative + nonIndicative + participles }
+val paradigms: List<Paradigm> by lazy {
+    basics + pronouns + nouns + adjectives + indicative + nonIndicative + participles + vocabParadigms
+}
+
+/** Every grammar form (everything but vocabulary), for counts like "forms mastered". */
+val grammarForms: List<Form> by lazy { paradigms.filter { it.category != Category.VOCABULARY }.flatMap { it.forms } }
 
 /** Fast lookup tables. */
 val paradigmById: Map<String, Paradigm> by lazy { paradigms.associateBy { it.id } }
